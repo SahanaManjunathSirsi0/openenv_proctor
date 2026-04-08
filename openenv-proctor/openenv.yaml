@@ -1,0 +1,102 @@
+name: proctor-ai-env
+version: "1.0.0"
+description: >
+  An OpenEnv environment that simulates an AI exam proctor reviewing student
+  sessions for academic integrity violations. The agent receives structured
+  exam-session observations (face detections, gaze vectors, head poses, object
+  alerts, tab-switch events) and must decide how to respond: flag alerts, assign
+  risk scores, and produce a final integrity verdict. This mirrors real-world
+  content-moderation and automated-review workflows.
+
+tags:
+  - openenv
+  - content-moderation
+  - decision-making
+  - real-world
+
+action_space:
+  type: discrete+structured
+  description: >
+    Each step the agent chooses a primary action and an optional annotation.
+  fields:
+    - name: action_type
+      type: enum
+      values:
+        - OBSERVE          # Continue watching, no alert
+        - FLAG_LOW         # Flag a low-severity anomaly
+        - FLAG_MEDIUM      # Flag a medium-severity anomaly
+        - FLAG_HIGH        # Flag a high-severity anomaly (potential cheating)
+        - CLEAR_FLAG       # Retract a previously issued flag
+        - END_SESSION      # Close the session with a final verdict
+    - name: target_event_id
+      type: string | null
+      description: ID of the specific event being flagged or cleared
+    - name: verdict
+      type: enum | null
+      values: [PASS, FAIL, REVIEW]
+      description: Required when action_type is END_SESSION
+
+observation_space:
+  type: structured
+  description: A snapshot of the exam session state at the current timestep.
+  fields:
+    - name: session_id
+      type: string
+    - name: elapsed_seconds
+      type: int
+    - name: exam_duration_seconds
+      type: int
+    - name: events
+      type: list[Event]
+      description: New events since last observation
+    - name: active_flags
+      type: list[Flag]
+      description: Currently active flags
+    - name: risk_score
+      type: float
+      range: [0.0, 1.0]
+    - name: face_count
+      type: int
+    - name: gaze_off_screen
+      type: bool
+    - name: head_pose_suspicious
+      type: bool
+    - name: tab_switches
+      type: int
+    - name: done
+      type: bool
+
+tasks:
+  - id: task_easy
+    name: "Obvious Cheater Detection"
+    difficulty: easy
+    description: >
+      A student is blatantly cheating: phone visible, multiple tab switches,
+      face disappears. The agent must flag all major violations and return
+      verdict=FAIL.
+  - id: task_medium
+    name: "Ambiguous Behavior Review"
+    difficulty: medium
+    description: >
+      A student shows mild anomalies (occasional gaze drift, one tab switch,
+      slight head turns). The agent must correctly distinguish genuine anomalies
+      from benign behavior, issue proportionate flags, and return the right verdict.
+  - id: task_hard
+    name: "Mixed Session with Decoys"
+    difficulty: hard
+    description: >
+      A 60-minute session with both clean periods and genuine violations buried
+      among noise events. The agent must identify the correct violation events,
+      avoid false positives on decoy events, and provide a precise verdict.
+
+reward:
+  type: dense
+  description: >
+    Reward is given at each step based on decision quality and at episode end
+    for final verdict accuracy.
+
+baseline_model: gpt-4o-mini
+baseline_scores:
+  task_easy: 0.82
+  task_medium: 0.61
+  task_hard: 0.44
